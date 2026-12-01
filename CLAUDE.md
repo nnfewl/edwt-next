@@ -54,7 +54,7 @@ All modes poll `edwaittimes.ca/api/wait-times` and upsert into the same Postgres
 - `/map` — MapLibre GL map with wait markers and bottom-sheet. Client component: `map-client.tsx`.
 - `/analytics` — public analytics dashboard with chart.js charts. Client component: `analytics-charts.tsx`.
 
-**Data flow**: `src/app/facilities-db.ts` runs a raw SQL query joining `locations` + `wait_time_readings` (+ 12h hourly history), projects into the `Facility` type from `src/app/data.ts`, and caches for 30s in-process. Pages are `force-dynamic` with auto-refresh on the client (`auto-refresh.tsx`).
+**Data flow**: `src/app/facilities-db.ts` runs a raw SQL query joining `locations` + `wait_time_readings` (+ 12h hourly history), projects into the `Facility` type from `src/app/data.ts`, and caches for 30s in-process. `/` and `/map` are ISR (`revalidate = 300`) and keep wait times live by polling `/api/facilities` (CDN-cached 60s) via `use-live-facilities.ts`; `/analytics` is ISR hourly with `auto-refresh.tsx`. Keep regeneration intervals long — the Vercel Hobby Active CPU quota is small and short `revalidate` values exhausted it in Nov 2026.
 
 **Shared types/utils**: `src/lib/edwt.ts` has zod schemas for the upstream API and the `fetchWaitTimes()` helper (used by the local poller).
 

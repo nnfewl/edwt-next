@@ -10,7 +10,11 @@ export const metadata: Metadata = {
   alternates: { canonical: "/map" },
 };
 
-export const revalidate = 30;
+// ISR window for the page shell. Live wait times come from the client polling
+// /api/facilities (see use-live-facilities.ts), so a long window here costs no
+// freshness. At 30 s this page regenerated up to ~2,900x/day and exhausted the
+// Vercel Hobby Active CPU quota (account paused 2026-11-08).
+export const revalidate = 300;
 
 export default async function MapPage() {
   const facilities = await getPublicFacilities();

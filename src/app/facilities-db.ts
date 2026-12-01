@@ -1,6 +1,6 @@
 import { client as sharedClient } from "../db/client";
 import { parseAddress } from "@/lib/address";
-import { hoursInfo } from "@/lib/hours";
+import { hoursInfo, nextOpeningLabel } from "@/lib/hours";
 import { parseWaitHistory } from "@/lib/wait-history";
 import { type Facility } from "./data";
 
@@ -45,6 +45,14 @@ function formatWait(minutes: number | null, showWaitTimes: boolean | null, open:
   return Math.round(minutes) + "m";
 }
 
+// NOTE: despite DbFacilityRow's `Date` typing, postgres.js hands timestamp
+// columns over as strings — always coerce via `new Date(...)` before math.
+function toEpochMs(value: Date | null): number | null {
+  if (!value) return null;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
 function formatAge(value: Date | null): string {
   if (!value) return "not available";
   const diffMs = Date.now() - new Date(value).getTime();
@@ -79,7 +87,9 @@ function toFacility(row: DbFacilityRow): Facility | null {
     phone: row.phone ?? "",
     website: row.website || undefined,
     hours: hours.label,
+    opensAt: hours.open ? undefined : nextOpeningLabel(row) ?? undefined,
     lastUpdated: formatAge(row.reading_created_at ?? row.observed_at),
+    observedAtMs: toEpochMs(row.reading_created_at ?? row.observed_at),
     lat: row.latitude,
     lng: row.longitude,
     open: hours.open,
