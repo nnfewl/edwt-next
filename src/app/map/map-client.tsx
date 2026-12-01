@@ -10,6 +10,7 @@ import { type Facility, facilityWaitStatusLabel, severityFor } from "../data";
 import { withOriginDistances } from "../geo-distance";
 import { preciseGpsOriginWithLocationText, readSessionGpsOrigin, useSessionGpsOrigin, writeSessionGpsOrigin } from "../location-session";
 import { FALLBACK_LOCATION_ORIGIN, type LocationOrigin } from "../location-types";
+import { useLiveFacilities } from "../use-live-facilities";
 import "./styles.css";
 import { HEALTH_AUTHORITIES, authority, healthAuthorityFor, type HealthAuthority, type HealthAuthorityKey } from "@/lib/health-authorities";
 
@@ -27,7 +28,6 @@ const FACILITY_SELECTED_ICON_LAYER_ID = "facility-marker-selected-icon";
 const FACILITY_LABEL_LAYER_ID = "facility-marker-label";
 const MARKER_IMAGE_SIZE = 48;
 const MARKER_IMAGE_PIXEL_RATIO = 2;
-const FACILITIES_REFRESH_MS = 60_000;
 
 type RouteState = {
   distanceKm: number;
@@ -416,36 +416,6 @@ function isLocationOrigin(value: unknown): value is LocationOrigin {
   );
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isFacility(value: unknown): value is Facility {
-  if (!isRecord(value)) return false;
-  const waitMin = value.waitMin;
-  return (
-    typeof value.id === "string" &&
-    typeof value.name === "string" &&
-    typeof value.subtitle === "string" &&
-    (value.type === "Emergency" || value.type === "UPCC") &&
-    typeof value.audience === "string" &&
-    (typeof waitMin === "number" || waitMin === null) &&
-    typeof value.waitText === "string" &&
-    typeof value.distanceKm === "number" &&
-    typeof value.address === "string" &&
-    typeof value.phone === "string" &&
-    typeof value.hours === "string" &&
-    typeof value.lastUpdated === "string" &&
-    typeof value.lat === "number" &&
-    typeof value.lng === "number" &&
-    typeof value.open === "boolean"
-  );
-}
-
-function isFacilityList(value: unknown): value is Facility[] {
-  return Array.isArray(value) && value.every(isFacility);
-}
-
 function createFontAwesomeSvg(icon: typeof faLocationArrow) {
   const [width, height, , , pathData] = icon.icon;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -478,9 +448,8 @@ export function MapClient({
 
   const [gpsOrigin, setGpsOrigin] = useSessionGpsOrigin();
   const [ipOrigin, setIpOrigin] = useState<LocationOrigin | null>(null);
-  const [liveFacilities, setLiveFacilities] = useState<Facility[] | null>(null);
   const origin: LocationOrigin = gpsOrigin ?? ipOrigin ?? initialOrigin;
-  const visibleFacilities = liveFacilities ?? facilities;
+  const visibleFacilities = useLiveFacilities(facilities);
   const facilitiesWithDistance = useMemo(
     () => withOriginDistances(visibleFacilities, origin),
     [visibleFacilities, origin],
@@ -550,40 +519,6 @@ export function MapClient({
       controller.abort();
     };
   }, [gpsOrigin]);
-
-  useEffect(() => {
-    let stopped = false;
-    let controller: AbortController | null = null;
-
-    const refreshFacilities = async () => {
-      if (document.visibilityState !== "visible") return;
-
-      controller?.abort();
-      controller = new AbortController();
-
-      try {
-        const response = await fetch("/api/facilities", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!response.ok) return;
-        const payload = await response.json() as unknown;
-        if (!stopped && isFacilityList(payload)) setLiveFacilities(payload);
-      } catch {
-        // Keep the current snapshot if the refresh is aborted or temporarily fails.
-      }
-    };
-
-    const timer = window.setInterval(() => {
-      void refreshFacilities();
-    }, FACILITIES_REFRESH_MS);
-
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-      controller?.abort();
-    };
-  }, []);
 
   useEffect(() => {
     // `mapEpoch` is the retry trigger: bumping it re-runs this effect (the

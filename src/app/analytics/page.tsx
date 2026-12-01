@@ -32,7 +32,10 @@ export const metadata: Metadata = {
 // keeps serving the last good cached copy instead of baking an error page.
 // maxDuration must cover a cold query batch or background regeneration fails
 // silently and the page goes stale-forever (observed in prod at 25h stale).
-export const revalidate = 60;
+// Hourly: the charts are 30-day aggregates, and each regeneration costs seconds
+// of server CPU (query batch + 13-chart render). At 60 s this was the largest
+// share of the Vercel Hobby Active CPU quota that paused the account 2026-11-08.
+export const revalidate = 3600;
 export const maxDuration = 60;
 
 const localFormatter = new Intl.DateTimeFormat("en-CA", {
@@ -74,7 +77,7 @@ export default async function AnalyticsPage() {
     <div className="analytics-root">
       {/* eslint-disable-next-line react-hooks/purity -- deliberate: stamp the
           server render time so the client can detect a stale prerender. */}
-      <AutoRefresh intervalMs={300_000} generatedAtMs={Date.now()} staleAfterMs={180_000} />
+      <AutoRefresh intervalMs={900_000} generatedAtMs={Date.now()} staleAfterMs={2 * 3_600_000} />
       <main className="analytics-page">
         {/* Kept header: map-background hero (unchanged from the original page). */}
         <section className="analytics-hero">

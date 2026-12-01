@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AutoRefresh } from "./auto-refresh";
 import { getPublicFacilities } from "./facilities-db";
 import { HomeSkeleton } from "./home-skeleton";
 import { FALLBACK_LOCATION_ORIGIN } from "./location-types";
@@ -10,7 +9,11 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
-export const revalidate = 30;
+// ISR window for the page shell. Live wait times come from the client polling
+// /api/facilities (see use-live-facilities.ts), so a long window here costs no
+// freshness. At 30 s this page regenerated up to ~2,900x/day and exhausted the
+// Vercel Hobby Active CPU quota (account paused 2026-11-08).
+export const revalidate = 300;
 
 const jsonLd = [
   {
@@ -63,9 +66,6 @@ export default function ERNowPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      {/* eslint-disable-next-line react-hooks/purity -- deliberate: stamp the
-          server render time so the client can detect a stale prerender. */}
-      <AutoRefresh generatedAtMs={Date.now()} />
       {/* Suspense here (not a root loading.tsx) so the skeleton only ever
           shows for this route, never while navigating to /map or /analytics. */}
       <Suspense fallback={<HomeSkeleton />}>

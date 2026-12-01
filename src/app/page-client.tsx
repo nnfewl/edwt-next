@@ -1,5 +1,6 @@
 "use client";
 
+import { useLiveFacilities } from "./use-live-facilities";
 import dynamic from "next/dynamic";
 import {
   Fragment,
@@ -579,12 +580,13 @@ function isLocationOrigin(value: unknown): value is LocationOrigin {
 }
 
 export function ERNowPageClient({
-  facilities,
+  facilities: initialFacilities,
   initialOrigin,
 }: {
   facilities: Facility[];
   initialOrigin: LocationOrigin;
 }): ReactNode {
+  const facilities = useLiveFacilities(initialFacilities);
   const [filter, setFilter] = useState<FilterId>("all");
   const [sort, setSort] = useState<SortId>("wait");
   const [sortSheetOpen, setSortSheetOpen] = useState(false);
