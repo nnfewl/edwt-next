@@ -1,12 +1,16 @@
 # Retention + hourly rollup (Supabase)
 
-**Status: partially applied 2026-07-03.** Done: migration `0001` (table created),
-full backfill (28,050 rows spanning 2026-05-26 → now), `rollup-hourly` cron scheduled
-at `:05` and active, `USE_HOURLY_ROLLUP=1` set for Vercel Preview (dev branch) and in
-`.env.prod`. **Still pending, each needs an explicit go:** (a) `prune-readings-daily`
-(the only destructive step — deliberately held; cap hit ~2026-07-30 without it),
-(b) `USE_HOURLY_ROLLUP=1` in Vercel Production, (c) the ingest cron
-`timeout_milliseconds := 10000` patch from step 3.
+**Status: FULLY APPLIED 2026-07-06** (except the optional ingest-timeout patch).
+Migration `0001` + full backfill (2026-07-03); `rollup-hourly` cron at `:05`, verified
+firing (~300 ms/run); `USE_HOURLY_ROLLUP=1` live in Production (verified: the Jul 3
+calendar tile matches the rollup value 163.3, not the raw median 151);
+`prune-readings-daily` scheduled at 03:15 UTC and first prune executed manually —
+211,451 rows deleted, 549,965 remain (oldest = rolling 30 days), then `VACUUM
+(analyze)`. DB size 398 MB; DELETE+vacuum makes space reusable so it plateaus there
+(it won't shrink without VACUUM FULL — not worth the lock). Prod data older than
+30 days survives in `wait_time_hourly`, in the local Docker DB (full mirror, synced
+2026-07-06), and in CSV dumps at `~/edwt-db-backups/2026-07-{04,06}/`.
+Still open (optional): the ingest cron `timeout_milliseconds := 10000` patch.
 
 Code side is committed (`773f934`): `waitTimeHourly` schema, migration
 `drizzle/0001_stormy_shaman.sql`, and `USE_HOURLY_ROLLUP=1`-gated queries.

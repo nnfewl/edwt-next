@@ -1108,11 +1108,65 @@
   background: var(--muted);
 }
 
+/* Stale readings: keep the number but strip the "live" severity color so a
+   day-old wait can't masquerade as current. Applied client-side only, after
+   the reading passes STALE_READING_MS (data.ts). */
+.er-now-root .wait[data-stale] .wait-num {
+  color: var(--muted);
+}
+.er-now-root .wait[data-stale] .sev-dot {
+  background: var(--muted);
+}
+.er-now-root .wait[data-stale] .wait-label {
+  color: var(--muted);
+}
+.er-now-root .wait[data-stale] .updated {
+  color: var(--amber);
+  font-weight: 650;
+}
+/* Feed-wide pause: the page banner carries the alarm, so per-card
+   timestamps stay quiet. */
+.er-now-root .wait[data-stale="systemic"] .updated {
+  color: var(--muted);
+  font-weight: inherit;
+}
+
+.er-now-root .info-banner.stale-banner {
+  background: var(--amber-soft);
+  border-color: color-mix(in oklab, var(--amber) 25%, transparent);
+}
+.er-now-root .info-banner.stale-banner .ico {
+  background: var(--amber);
+}
 
 .er-now-root .updated {
   font-size: 11.5px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* Closed / no-data states — same skeleton as live data: a big word in the
+   number slot plus exactly one quiet line. */
+.er-now-root .wait .status-sub {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.er-now-root .wait .status-call {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--teal);
+  text-decoration: none;
+}
+.er-now-root .wait .status-call:hover {
+  text-decoration: underline;
+}
+@media (max-width: 760px) {
+  .er-now-root .wait .status-sub {
+    font-size: 11.5px;
+  }
 }
 
 .er-now-root .distance-pill {
@@ -1320,155 +1374,6 @@
 }
 
 /* ---------- Footer ---------- */
-.er-now-root .footnote {
-  text-align: center;
-  font-size: 12px;
-  color: var(--muted);
-  margin-top: 60px;
-  padding-top: 22px;
-  border-top: 1px solid var(--line);
-  max-width: 60ch;
-  margin-left: auto;
-  margin-right: auto;
-}
-
-/* ---------- Site footer (data source + status page) ---------- */
-.er-now-root .site-footer {
-  margin-top: 64px;
-  padding-top: 28px;
-  border-top: 1px solid var(--line);
-}
-.er-now-root .footer-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px 28px;
-  flex-wrap: wrap;
-}
-.er-now-root .footer-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.er-now-root .footer-mark {
-  width: 40px;
-  height: 40px;
-  border-radius: 13px;
-  display: grid;
-  place-items: center;
-  background: var(--teal-soft);
-  color: var(--teal);
-  flex: 0 0 auto;
-}
-.er-now-root .footer-brand-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.er-now-root .footer-brand-text strong {
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  color: var(--ink);
-}
-.er-now-root .footer-brand-text span {
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.er-now-root .footer-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.er-now-root .footer-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 15px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-2);
-  transition: border-color 160ms ease, background 160ms ease,
-    transform 160ms ease, box-shadow 160ms ease;
-}
-.er-now-root .footer-link:hover {
-  border-color: var(--line-2);
-  background: var(--bg-2);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-sm);
-}
-.er-now-root .footer-link-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.er-now-root .footer-link.status .footer-link-label {
-  gap: 14px;
-}
-.er-now-root .footer-link-label strong {
-  color: var(--ink);
-  font-weight: 800;
-}
-.er-now-root .source-badge-icon {
-  display: inline-flex;
-  align-items: center;
-}
-.er-now-root .source-badge-label {
-  gap: 7px;
-}
-.er-now-root .footer-link svg {
-  color: var(--muted);
-}
-.er-now-root .footer-link .status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--green) 22%, transparent);
-  animation: ernow-pulse 1.8s ease-in-out infinite;
-}
-.er-now-root .site-footer .footnote {
-  margin: 24px 0 0;
-  padding-top: 0;
-  border-top: 0;
-  max-width: 70ch;
-  text-align: left;
-}
-
-@media (max-width: 760px) {
-  .er-now-root .site-footer {
-    margin-top: 40px;
-    padding-top: 22px;
-  }
-  .er-now-root .footer-bar {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 16px;
-  }
-  /* Compact, content-width pills sitting side by side (wrapping if needed) —
-     not full-width bars with a big empty gap between label and icon. */
-  .er-now-root .footer-meta {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .er-now-root .footer-link {
-    justify-content: center;
-    gap: 8px;
-    padding: 9px 14px;
-  }
-  .er-now-root .footer-link.status .footer-link-label {
-    gap: 12px;
-  }
-}
-
 /* ---------- Details drawer ---------- */
 .er-now-root .drawer-scrim {
   position: fixed;
@@ -1898,8 +1803,17 @@
     border-block: 1px solid var(--line);
     backdrop-filter: blur(10px);
   }
+  /* Single-row toolbar: [chip strip][compact sort pill]. */
+  .er-now-root .toolbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .er-now-root .spacer-flex {
+    display: none;
+  }
   .er-now-root .chip-row {
-    width: 100%;
+    flex: 1 1 auto;
+    min-width: 0;
     overflow-x: auto;
     border-radius: 14px;
     scrollbar-width: none;
@@ -2004,11 +1918,6 @@
     padding: 16px;
     border-radius: 12px;
   }
-  .er-now-root .footnote {
-    margin-top: 36px;
-    text-align: left;
-  }
-
   .er-now-root .drawer-scrim {
     align-items: flex-end;
     justify-content: center;
@@ -2260,6 +2169,119 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Directions chooser — hand off to the user's preferred navigation app.
+   Centered dialog on desktop, bottom sheet on phones; visual grammar mirrors
+   the sort sheet. */
+.er-now-root .dir-sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(26, 29, 27, 0.4);
+}
+.er-now-root .dir-sheet {
+  width: min(400px, 100%);
+  padding: 8px 10px 12px;
+  border: 1px solid rgba(222, 215, 201, 0.86);
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 28px 80px rgba(26, 29, 27, 0.24);
+}
+.er-now-root .dir-sheet-handle {
+  display: none;
+  width: 38px;
+  height: 4px;
+  margin: 4px auto 10px;
+  border-radius: 999px;
+  background: var(--line-2);
+}
+.er-now-root .dir-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 6px;
+}
+.er-now-root .dir-sheet-head p {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.er-now-root .dir-sheet-head h2 {
+  margin: 3px 0 0;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.er-now-root .dir-sheet-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+.er-now-root .dir-sheet-options {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 2px 0;
+}
+.er-now-root .dir-option {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 14.5px;
+}
+.er-now-root .dir-option:hover {
+  background: var(--bg-2);
+}
+.er-now-root .dir-option-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--teal-soft);
+  color: var(--teal-ink);
+}
+
+@media (max-width: 760px) {
+  .er-now-root .dir-sheet-scrim {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .er-now-root .dir-sheet {
+    width: 100%;
+    border-radius: 26px 26px 0 0;
+    border-bottom: 0;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .er-now-root .dir-sheet-handle {
+    display: block;
+  }
+  .er-now-root .dir-option {
+    min-height: 60px;
+  }
+}
+
 /* Mobile sort bottom sheet */
 .er-now-root .sort-trigger,
 .er-now-root .sort-sheet-scrim {
@@ -2278,20 +2300,24 @@
   .er-now-root .sort-control {
     display: none;
   }
+  /* Compact: icon tile + chevron only; the current sort is announced via
+     aria-label and visible inside the bottom sheet. */
   .er-now-root .sort-trigger {
-    width: 100%;
-    min-height: 52px;
-    display: grid;
-    grid-template-columns: 34px minmax(0, 1fr) 18px;
+    flex: 0 0 auto;
+    min-height: 42px;
+    display: inline-flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 12px;
+    gap: 6px;
+    padding: 3px 10px 3px 4px;
     border: 1px solid var(--line);
-    border-radius: 16px;
+    border-radius: 999px;
     background: rgba(255, 255, 255, 0.9);
     color: var(--ink);
     box-shadow: 0 8px 22px rgba(26, 29, 27, 0.06);
     text-align: left;
+  }
+  .er-now-root .sort-trigger .sort-trigger-copy {
+    display: none;
   }
   .er-now-root .sort-trigger-icon {
     width: 34px;
@@ -2666,44 +2692,93 @@
   max-width: 100%;
 }
 
-.er-now-root .drawer-panel .wait.is-closed {
+/* Drawer closed/no-data: same slots as the has-data state — big word in the
+   number slot over a state wave (settle = known zero, hatched ghost =
+   unknown), one quiet label line, typical-day chart region below. */
+.er-now-root .drawer-panel .wait.is-closed,
+.er-now-root .drawer-panel .wait.is-no-data {
+  align-items: flex-start;
+  text-align: left;
+  gap: 6px;
+  padding-bottom: 22px;
+}
+.er-now-root .drawer-panel .wait .wait-num.status-word {
+  font-size: 56px;
+  color: var(--ink-2);
+  position: relative;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .er-now-root .drawer-panel .wait .wait-num.status-word {
+    font-size: 38px;
+  }
+}
+.er-now-root .drawer-panel .wait .wait-label .st-open {
+  color: var(--green);
+  font-weight: 800;
+}
+.er-now-root .drawer-panel .wait .state-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  width: 100%;
+  height: 84px;
+  pointer-events: none;
+}
+
+/* Closed: typical-day bars stay but go uniform + quiet. */
+.er-now-root .usual-wrap.usual-dimmed .usual-bar {
+  background: var(--line-2);
+  opacity: 1;
+}
+.er-now-root .usual-wrap.usual-dimmed .usual-note {
+  display: none;
+}
+
+/* No data: ghost chart frame with the message inside it. */
+.er-now-root .usual-wrap.usual-ghost .usual-bar {
+  background: var(--line);
+  opacity: 0.55;
+}
+.er-now-root .usual-wrap.usual-ghost .usual-row {
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.25));
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.25));
+}
+.er-now-root .usual-ghost-overlay {
+  position: absolute;
+  inset: 26px 0 18px;
+  display: flex;
   align-items: center;
-  min-height: 190px;
-  padding-bottom: 18px;
+  justify-content: center;
+  pointer-events: none;
+}
+.er-now-root .usual-ghost-overlay strong {
+  font-size: 13px;
+  font-weight: 750;
+  color: var(--ink-2);
+  background: color-mix(in oklab, var(--surface) 88%, transparent);
+  border-radius: 8px;
+  padding: 1px 8px;
 }
 
-.er-now-root .drawer-panel .wait.is-closed .closed-drawer {
-  width: min(220px, 72vw);
-  height: min(220px, 72vw);
-}
-
-.er-now-root .drawer-panel .closed-state-drawer {
-  gap: 10px;
-}
-
-.er-now-root .drawer-panel .closed-state-drawer strong {
-  font-size: 24px;
-}
-
-.er-now-root .facility .wait.is-closed {
+/* Card closed/no-data: Maps grammar is right-aligned text, not a centered
+   illustration — override the drawer-era centering. */
+.er-now-root .facility .wait.is-closed,
+.er-now-root .facility .wait.is-no-data,
+.er-now-root .best-pick .wait.is-closed {
   min-width: 150px;
   padding-left: 18px;
-}
-
-.er-now-root .facility .wait.is-closed .closed-hero {
-  width: 122px;
-  height: 122px;
+  align-items: flex-end;
+  justify-content: center;
+  text-align: right;
+  gap: 6px;
 }
 
 @media (max-width: 760px) {
   .er-now-root .facility .wait.is-closed {
     min-width: 92px;
     padding: 6px;
-  }
-
-  .er-now-root .facility .wait.is-closed .closed-hero {
-    width: 84px;
-    height: 84px;
   }
 
   .er-now-root .facility .closed-state strong {
@@ -3088,13 +3163,13 @@
     transform: translateY(16px);
   }
 
-  /* ---- Filter / sort toolbar: scroll strip + compact sort below ---- */
+  /* ---- Filter / sort toolbar: ONE row — [search circle][chip strip][sort] ---- */
   .er-now-root .toolbar {
     position: sticky;
     top: calc(43px + env(safe-area-inset-top));
     z-index: 35;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 8px;
     margin: 0 -16px 16px;
@@ -3110,7 +3185,8 @@
     display: none;
   }
   .er-now-root .toolbar .chip-row {
-    width: 100%;
+    flex: 1 1 auto;
+    min-width: 0;
     display: flex;
     flex-wrap: nowrap;
     overflow-x: auto;

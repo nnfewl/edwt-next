@@ -1,5 +1,6 @@
 "use client";
 
+import { useLiveFacilities } from "./use-live-facilities";
 import dynamic from "next/dynamic";
 import {
   Fragment,
@@ -12,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faApple, faGoogle, faWaze } from "@fortawesome/free-brands-svg-icons";
 import {
   faArrowUpRightFromSquare,
   faGlobe,
@@ -25,6 +27,7 @@ import {
   faList,
   faLocationCrosshairs,
   faLocationDot,
+  faMapLocationDot,
   faPhone,
   faStar,
   faStethoscope,
@@ -37,12 +40,13 @@ import {
   type Facility,
   type HistoryPoint,
   facilityWaitStatusLabel,
+  isStaleReading,
   severityFor,
 } from "./data";
-import { ClosedIllustration } from "./closed-illustration";
 import type { DetailsDrawerProps } from "./details-drawer-client";
 import { withOriginDistances } from "./geo-distance";
 import { HeroMapBackdrop } from "./hero-map-backdrop";
+import { SiteFooter } from "./site-footer";
 import { preciseGpsOrigin, preciseGpsOriginWithLocationText, readSessionGpsOrigin, useSessionGpsOrigin, writeSessionGpsOrigin } from "./location-session";
 import { type LocationOrigin } from "./location-types";
 import "./styles.css";
@@ -72,7 +76,11 @@ type IconName =
   | "chevronDown"
   | "gps"
   | "external"
-  | "globe";
+  | "globe"
+  | "google"
+  | "apple"
+  | "waze"
+  | "mapView";
 
 const ICONS: Record<IconName, IconDefinition> = {
   pin: faLocationDot,
@@ -93,6 +101,10 @@ const ICONS: Record<IconName, IconDefinition> = {
   gps: faLocationCrosshairs,
   external: faArrowUpRightFromSquare,
   globe: faGlobe,
+  google: faGoogle,
+  apple: faApple,
+  waze: faWaze,
+  mapView: faMapLocationDot,
 };
 
 const Icon = ({
@@ -328,13 +340,23 @@ const WaveBackground = ({
 const FacilityCard = ({
   f,
   onSelect,
+  onDirections,
+  nowMs,
+  systemicStale,
 }: {
   f: Facility;
   onSelect: (f: Facility) => void;
+  onDirections: (f: Facility) => void;
+  /** Client-side clock (null during SSR) so stale flags never mismatch on hydration. */
+  nowMs: number | null;
+  /** True when the whole feed is paused — the page banner carries the alarm,
+      so cards calm down to "Last known wait" instead of 41× "Stale reading". */
+  systemicStale?: boolean;
 }) => {
   const sev = severityFor(f.waitMin);
   const sevLabel = facilityWaitStatusLabel(f);
   const hasWaitData = f.waitMin != null;
+  const stale = f.open && hasWaitData && nowMs != null && isStaleReading(f.observedAtMs, nowMs);
   const isEm = f.type === "Emergency";
 
   return (
@@ -379,15 +401,19 @@ const FacilityCard = ({
         </div>
 
         <div className="actions">
-          <a
+          <button
             className="action-btn primary"
-            href={mapFacilityUrl(f, true)}
+            type="button"
+            aria-haspopup="dialog"
             aria-label={`Directions to ${f.name}`}
             title="Directions"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDirections(f);
+            }}
           >
             <Icon name="directions" size={14} /> <span className="action-label">Directions</span>
-          </a>
+          </button>
           {f.phone && (
             <a
               className="action-btn call-btn"
@@ -417,6 +443,7 @@ const FacilityCard = ({
       <div
         className={"wait " + (!f.open ? "is-closed" : !hasWaitData ? "is-no-data" : "")}
         data-sev={sev}
+        data-stale={stale ? (systemicStale ? "systemic" : "isolated") : undefined}
         aria-label={!f.open ? f.name + " is closed" : !hasWaitData ? f.name + " has no posted wait data" : undefined}
       >
         {f.open ? (
@@ -425,21 +452,33 @@ const FacilityCard = ({
               <div className="wait-num">{f.waitText}</div>
               <div className="wait-label">
                 <span className="sev-dot" />
-                {sevLabel}
+                {stale ? (systemicStale ? "Last known wait" : "Stale reading") : sevLabel}
               </div>
               <div className="updated">Updated {f.lastUpdated}</div>
             </>
           ) : (
-            <div className="no-data-state">
-              <strong>No data</strong>
-              <span>No wait posted</span>
-            </div>
+            <>
+              <div className="wait-num">No data</div>
+              {f.phone ? (
+                <a
+                  className="status-call"
+                  href={`tel:${f.phone}`}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  call to check
+                </a>
+              ) : (
+                <div className="status-sub">no wait posted</div>
+              )}
+            </>
           )
         ) : (
-          <div className="closed-state">
-            <ClosedIllustration className="closed-illustration closed-hero" />
-            <strong>Closed</strong>
-          </div>
+          <>
+            <div className="wait-num">Closed</div>
+            <div className="status-sub">
+              {f.opensAt ? `opens ${f.opensAt}` : f.hours !== "Hours vary" ? f.hours : "hours vary"}
+            </div>
+          </>
         )}
       </div>
     </article>
@@ -541,16 +580,19 @@ function isLocationOrigin(value: unknown): value is LocationOrigin {
 }
 
 export function ERNowPageClient({
-  facilities,
+  facilities: initialFacilities,
   initialOrigin,
 }: {
   facilities: Facility[];
   initialOrigin: LocationOrigin;
 }): ReactNode {
+  const facilities = useLiveFacilities(initialFacilities);
   const [filter, setFilter] = useState<FilterId>("all");
   const [sort, setSort] = useState<SortId>("wait");
   const [sortSheetOpen, setSortSheetOpen] = useState(false);
   const [selected, setSelected] = useState<Facility | null>(null);
+  // Facility whose Directions chooser (Google/Apple/Waze/EDWT map) is open.
+  const [directionsFor, setDirectionsFor] = useState<Facility | null>(null);
   const filterRowRef = useRef<HTMLDivElement | null>(null);
   const sortOptionsRef = useRef<HTMLDivElement | null>(null);
   const filterRefs = useRef<Record<FilterId, HTMLButtonElement | null>>({
@@ -778,6 +820,75 @@ export function ERNowPageClient({
     };
   }, [sortSheetOpen]);
 
+  useEffect(() => {
+    if (!directionsFor) return;
+    // Capture phase + stopPropagation: when the chooser sits above the details
+    // drawer, one Escape should close only the chooser, not both dialogs.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setDirectionsFor(null);
+      }
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [directionsFor]);
+
+  // Swipe-down-to-dismiss for the chooser's mobile bottom sheet — same drag
+  // mechanics as the details drawer.
+  const dirSheetRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const panel = dirSheetRef.current;
+    if (!directionsFor || !panel) return;
+
+    const drag = { startY: 0, currentY: 0, dragging: false };
+    const onTouchStart = (e: TouchEvent) => {
+      drag.startY = e.touches[0].clientY;
+      drag.currentY = drag.startY;
+      drag.dragging = false;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const dy = e.touches[0].clientY - drag.startY;
+      if (dy < 0) return;
+      if (!drag.dragging && dy > 8) drag.dragging = true;
+      if (drag.dragging) {
+        e.preventDefault();
+        drag.currentY = e.touches[0].clientY;
+        panel.style.transform = `translateY(${dy}px)`;
+        panel.style.transition = "none";
+      }
+    };
+    const onTouchEnd = () => {
+      if (!drag.dragging) return;
+      const dy = drag.currentY - drag.startY;
+      if (dy > 90) {
+        panel.style.transition = "transform 180ms ease-out";
+        panel.style.transform = "translateY(110%)";
+        setTimeout(() => setDirectionsFor(null), 180);
+      } else {
+        panel.style.transition = "transform 180ms ease-out";
+        panel.style.transform = "";
+      }
+      drag.dragging = false;
+    };
+
+    panel.addEventListener("touchstart", onTouchStart, { passive: true });
+    panel.addEventListener("touchmove", onTouchMove, { passive: false });
+    panel.addEventListener("touchend", onTouchEnd);
+    return () => {
+      panel.removeEventListener("touchstart", onTouchStart);
+      panel.removeEventListener("touchmove", onTouchMove);
+      panel.removeEventListener("touchend", onTouchEnd);
+      panel.style.transform = "";
+      panel.style.transition = "";
+    };
+  }, [directionsFor]);
+
   const filtered = useMemo(() => {
     const matched = facilitiesWithDistance.filter((f) => filterMatch(f, filter));
     return sortFacilities(matched, sort);
@@ -838,6 +949,20 @@ export function ERNowPageClient({
     const total = openWaitFacilities.reduce((s, f) => s + (f.waitMin ?? 0), 0);
     return Math.round(total / openWaitFacilities.length);
   }, [openWaitFacilities]);
+
+  // Feed-wide pause detection: when (nearly) every reporting facility is
+  // stale, the problem is systemic — one banner explains it and the cards
+  // calm down to "Last known wait" instead of repeating "Stale reading".
+  const staleFeedAgeMin = useMemo(() => {
+    if (!now || openWaitFacilities.length < 3) return null;
+    const nowMs = now.getTime();
+    const staleCount = openWaitFacilities.filter((f) => isStaleReading(f.observedAtMs, nowMs)).length;
+    if (staleCount / openWaitFacilities.length < 0.8) return null;
+    const newest = Math.max(...openWaitFacilities.map((f) => f.observedAtMs ?? 0));
+    if (newest <= 0) return null;
+    return Math.round((nowMs - newest) / 60_000);
+  }, [openWaitFacilities, now]);
+  const systemicStale = staleFeedAgeMin != null;
 
   return (
     <div className="er-now-root">
@@ -900,6 +1025,18 @@ export function ERNowPageClient({
             <a href="tel:811">8-1-1</a> to reach a registered nurse 24/7.
           </div>
         </div>
+
+        {/* Feed-wide staleness banner — carries the alarm once so the cards don't have to */}
+        {staleFeedAgeMin != null && (
+          <div className="info-banner stale-banner" role="status">
+            <span className="ico"><Icon name="clock" size={13} /></span>
+            <div className="b-body">
+              <strong>Live updates are paused.</strong>{" "}
+              No new readings have arrived for {fmtMins(staleFeedAgeMin)} — the times below
+              are the last known values, not current waits. Call ahead to confirm before you go.
+            </div>
+          </div>
+        )}
 
         {/* Stats — only meaningful when at least one facility is open */}
         {shortest && closestOpen && avgWait != null ? (
@@ -986,14 +1123,16 @@ export function ERNowPageClient({
                   </span>
                 </div>
                 <div className="actions" style={{ marginTop: 20 }}>
-                  <a
+                  <button
                     className="action-btn primary"
-                    href={mapFacilityUrl(shortest, true)}
+                    type="button"
+                    aria-haspopup="dialog"
                     aria-label={`Directions to ${shortest.name}`}
                     title="Directions"
+                    onClick={() => setDirectionsFor(shortest)}
                   >
                     <Icon name="directions" size={14} /> <span className="action-label">Directions</span>
-                  </a>
+                  </button>
                   <button
                     className="action-btn"
                     type="button"
@@ -1005,21 +1144,32 @@ export function ERNowPageClient({
                   </button>
                 </div>
               </div>
-              <div className={"wait " + (!shortest.open ? "is-closed" : "")} data-sev={severityFor(shortest.waitMin)} aria-label={shortest.open ? undefined : shortest.name + " is closed"}>
+              <div
+                className={"wait " + (!shortest.open ? "is-closed" : "")}
+                data-sev={severityFor(shortest.waitMin)}
+                data-stale={
+                  now != null && isStaleReading(shortest.observedAtMs, now.getTime())
+                    ? (systemicStale ? "systemic" : "isolated")
+                    : undefined
+                }
+                aria-label={shortest.open ? undefined : shortest.name + " is closed"}
+              >
                 {shortest.open ? (
                   <>
                     <div className="wait-num">{shortest.waitText}</div>
                     <div className="wait-label">
                       <span className="sev-dot" />
-                      {facilityWaitStatusLabel(shortest)}
+                      {now != null && isStaleReading(shortest.observedAtMs, now.getTime())
+                        ? (systemicStale ? "Last known wait" : "Stale reading")
+                        : facilityWaitStatusLabel(shortest)}
                     </div>
                     <div className="updated">Updated {shortest.lastUpdated}</div>
                   </>
                 ) : (
-                  <div className="closed-state">
-                    <ClosedIllustration className="closed-illustration closed-hero" />
-                    <strong>Closed</strong>
-                  </div>
+                  <>
+                    <div className="wait-num">Closed</div>
+                    {shortest.opensAt && <div className="status-sub">opens {shortest.opensAt}</div>}
+                  </>
                 )}
               </div>
             </div>
@@ -1090,10 +1240,11 @@ export function ERNowPageClient({
             type="button"
             aria-haspopup="dialog"
             aria-expanded={sortSheetOpen}
+            aria-label={`Sort facilities — currently ${activeSort.label}`}
             onClick={() => setSortSheetOpen(true)}
           >
             <span className="sort-trigger-icon"><Icon name={activeSort.icon} size={14} /></span>
-            <span>
+            <span className="sort-trigger-copy">
               <small>Sorted by</small>
               <strong>{activeSort.label}</strong>
             </span>
@@ -1145,10 +1296,89 @@ export function ERNowPageClient({
           </div>
         )}
 
+        {directionsFor && (
+          <div className="dir-sheet-scrim" role="presentation" onClick={() => setDirectionsFor(null)}>
+            <section
+              ref={dirSheetRef}
+              className="dir-sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="dir-sheet-title"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="dir-sheet-handle" aria-hidden="true" />
+              <div className="dir-sheet-head">
+                <div>
+                  <p>Directions to</p>
+                  <h2 id="dir-sheet-title">{directionsFor.name}</h2>
+                </div>
+                <button
+                  type="button"
+                  className="dir-sheet-close"
+                  aria-label="Close directions options"
+                  onClick={() => setDirectionsFor(null)}
+                >
+                  <Icon name="x" size={15} />
+                </button>
+              </div>
+              <div className="dir-sheet-options">
+                <a
+                  className="dir-option"
+                  href={`https://www.google.com/maps/dir/?api=1&destination=${directionsFor.lat},${directionsFor.lng}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setDirectionsFor(null)}
+                >
+                  <span className="dir-option-icon"><Icon name="google" size={16} /></span>
+                  <strong>Google Maps</strong>
+                  <Icon name="external" size={12} />
+                </a>
+                <a
+                  className="dir-option"
+                  href={`https://maps.apple.com/?daddr=${directionsFor.lat},${directionsFor.lng}&dirflg=d`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setDirectionsFor(null)}
+                >
+                  <span className="dir-option-icon"><Icon name="apple" size={16} /></span>
+                  <strong>Apple Maps</strong>
+                  <Icon name="external" size={12} />
+                </a>
+                <a
+                  className="dir-option"
+                  href={`https://waze.com/ul?ll=${directionsFor.lat},${directionsFor.lng}&navigate=yes`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setDirectionsFor(null)}
+                >
+                  <span className="dir-option-icon"><Icon name="waze" size={16} /></span>
+                  <strong>Waze</strong>
+                  <Icon name="external" size={12} />
+                </a>
+                <a
+                  className="dir-option"
+                  href={mapFacilityUrl(directionsFor, true)}
+                  onClick={() => setDirectionsFor(null)}
+                >
+                  <span className="dir-option-icon"><Icon name="mapView" size={16} /></span>
+                  <strong>EDWT map</strong>
+                </a>
+              </div>
+            </section>
+          </div>
+        )}
+
         {/* List */}
         <div className="facility-list">
           {filtered.slice(0, visibleCount).map((f) => (
-            <FacilityCard key={f.id} f={f} onSelect={setSelected} />
+            <FacilityCard
+              key={f.id}
+              f={f}
+              onSelect={setSelected}
+              onDirections={setDirectionsFor}
+              nowMs={now?.getTime() ?? null}
+              systemicStale={systemicStale}
+            />
           ))}
           {filtered.length === 0 && (
             <div
@@ -1198,52 +1428,7 @@ export function ERNowPageClient({
           </div>
         </section>
 
-        <footer className="site-footer">
-          <div className="footer-bar">
-            <div className="footer-brand">
-              <span className="footer-mark" aria-hidden="true">
-                <Icon name="stethoscope" size={16} />
-              </span>
-              <div className="footer-brand-text">
-                <strong>EDWT</strong>
-                <span>Live emergency wait times · Lower Mainland, BC</span>
-              </div>
-            </div>
-            <div className="footer-meta">
-              <a
-                className="footer-link"
-                href="https://www.edwaittimes.ca/"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <span className="source-badge-icon" aria-hidden="true">
-                  <svg role="presentation" viewBox="0 0 16 16" fill="currentColor" width={15} height={15} aria-hidden="true"><path d="M2.9 1.84C3.22 1.57 3.69 1.62 3.95 1.94C4.22 2.25 4.17 2.73 3.86 2.99C2.42 4.18 1.5 5.99 1.5 8C1.5 10.01 2.42 11.81 3.86 13.01C4.17 13.27 4.22 13.74 3.95 14.06C3.69 14.38 3.22 14.43 2.9 14.16C1.13 12.7 0 10.48 0 8C0 5.52 1.13 3.3 2.9 1.84ZM12.04 1.94C12.31 1.62 12.78 1.57 13.1 1.84C14.87 3.3 16 5.52 16 8C16 10.48 14.87 12.7 13.1 14.16C12.78 14.43 12.31 14.38 12.04 14.06C11.78 13.74 11.82 13.27 12.14 13.01C13.58 11.81 14.5 10.01 14.5 8C14.5 5.99 13.58 4.18 12.14 2.99C11.82 2.73 11.78 2.25 12.04 1.94ZM4.81 4.15C5.13 3.88 5.6 3.93 5.87 4.25C6.13 4.57 6.09 5.04 5.77 5.3C4.99 5.95 4.5 6.92 4.5 8C4.5 9.08 4.99 10.05 5.77 10.7C6.09 10.96 6.13 11.43 5.87 11.75C5.6 12.07 5.13 12.12 4.81 11.85C3.71 10.94 3 9.55 3 8C3 6.45 3.71 5.06 4.81 4.15ZM10.13 4.25C10.4 3.93 10.87 3.88 11.19 4.15C12.29 5.06 13 6.45 13 8C13 9.55 12.29 10.94 11.19 11.85C10.87 12.11 10.4 12.07 10.13 11.75C9.87 11.43 9.91 10.96 10.23 10.7C11.01 10.05 11.5 9.08 11.5 8C11.5 6.92 11.01 5.95 10.23 5.3C9.91 5.04 9.87 4.57 10.13 4.25ZM8 6C9.1 6 10 6.9 10 8C10 9.1 9.1 10 8 10C6.9 10 6 9.1 6 8C6 6.9 6.9 6 8 6Z"/></svg>
-                </span>
-                <span className="footer-link-label source-badge-label">
-                  <strong>edwaittimes.ca</strong>
-                </span>
-                <Icon name="external" size={11} />
-              </a>
-              <a
-                className="footer-link status"
-                href="https://status.edwt.ca"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <span className="footer-link-label">
-                  <span className="status-dot" aria-hidden="true" />
-                  Service status
-                </span>
-                <Icon name="external" size={11} />
-              </a>
-            </div>
-          </div>
-          <p className="footnote">
-            Wait times are estimates only and update every few minutes. If your
-            condition worsens while waiting, tell the triage nurse. This site is an
-            independent demo and not affiliated with any health authority.
-          </p>
-        </footer>
+        <SiteFooter />
       </main>
 
       {selected && (
@@ -1252,6 +1437,7 @@ export function ERNowPageClient({
           onClose={() => setSelected(null)}
           IconComponent={Icon}
           WaveBackgroundComponent={WaveBackground}
+          onDirections={setDirectionsFor}
         />
       )}
     </div>

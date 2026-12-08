@@ -10,6 +10,7 @@ import { type Facility, facilityWaitStatusLabel, severityFor } from "../data";
 import { withOriginDistances } from "../geo-distance";
 import { preciseGpsOriginWithLocationText, readSessionGpsOrigin, useSessionGpsOrigin, writeSessionGpsOrigin } from "../location-session";
 import { FALLBACK_LOCATION_ORIGIN, type LocationOrigin } from "../location-types";
+import { useLiveFacilities } from "../use-live-facilities";
 import "./styles.css";
 import { HEALTH_AUTHORITIES, authority, healthAuthorityFor, type HealthAuthority, type HealthAuthorityKey } from "@/lib/health-authorities";
 
@@ -27,7 +28,6 @@ const FACILITY_SELECTED_ICON_LAYER_ID = "facility-marker-selected-icon";
 const FACILITY_LABEL_LAYER_ID = "facility-marker-label";
 const MARKER_IMAGE_SIZE = 48;
 const MARKER_IMAGE_PIXEL_RATIO = 2;
-const FACILITIES_REFRESH_MS = 60_000;
 
 type RouteState = {
   distanceKm: number;
@@ -416,36 +416,6 @@ function isLocationOrigin(value: unknown): value is LocationOrigin {
   );
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isFacility(value: unknown): value is Facility {
-  if (!isRecord(value)) return false;
-  const waitMin = value.waitMin;
-  return (
-    typeof value.id === "string" &&
-    typeof value.name === "string" &&
-    typeof value.subtitle === "string" &&
-    (value.type === "Emergency" || value.type === "UPCC") &&
-    typeof value.audience === "string" &&
-    (typeof waitMin === "number" || waitMin === null) &&
-    typeof value.waitText === "string" &&
-    typeof value.distanceKm === "number" &&
-    typeof value.address === "string" &&
-    typeof value.phone === "string" &&
-    typeof value.hours === "string" &&
-    typeof value.lastUpdated === "string" &&
-    typeof value.lat === "number" &&
-    typeof value.lng === "number" &&
-    typeof value.open === "boolean"
-  );
-}
-
-function isFacilityList(value: unknown): value is Facility[] {
-  return Array.isArray(value) && value.every(isFacility);
-}
-
 function createFontAwesomeSvg(icon: typeof faLocationArrow) {
   const [width, height, , , pathData] = icon.icon;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -478,9 +448,8 @@ export function MapClient({
 
   const [gpsOrigin, setGpsOrigin] = useSessionGpsOrigin();
   const [ipOrigin, setIpOrigin] = useState<LocationOrigin | null>(null);
-  const [liveFacilities, setLiveFacilities] = useState<Facility[] | null>(null);
   const origin: LocationOrigin = gpsOrigin ?? ipOrigin ?? initialOrigin;
-  const visibleFacilities = liveFacilities ?? facilities;
+  const visibleFacilities = useLiveFacilities(facilities);
   const facilitiesWithDistance = useMemo(
     () => withOriginDistances(visibleFacilities, origin),
     [visibleFacilities, origin],
@@ -513,6 +482,9 @@ export function MapClient({
   const [routeLoading, setRouteLoading] = useState(false);
   const [locating, setLocating] = useState(false);
   const [mapUnavailable, setMapUnavailable] = useState<string | null>(null);
+  // Bumped by the fallback's Retry button; the init effect keys off it so a
+  // retry tears the old map down and rebuilds from scratch.
+  const [mapEpoch, setMapEpoch] = useState(0);
   const [routeError, setRouteError] = useState<string | null>(null);
   // Mobile: the card/rail overlay covers the top of the canvas, so the loading
   // pin must center in the visible region below it — same idea as mobileMapOffset.
@@ -549,40 +521,9 @@ export function MapClient({
   }, [gpsOrigin]);
 
   useEffect(() => {
-    let stopped = false;
-    let controller: AbortController | null = null;
-
-    const refreshFacilities = async () => {
-      if (document.visibilityState !== "visible") return;
-
-      controller?.abort();
-      controller = new AbortController();
-
-      try {
-        const response = await fetch("/api/facilities", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!response.ok) return;
-        const payload = await response.json() as unknown;
-        if (!stopped && isFacilityList(payload)) setLiveFacilities(payload);
-      } catch {
-        // Keep the current snapshot if the refresh is aborted or temporarily fails.
-      }
-    };
-
-    const timer = window.setInterval(() => {
-      void refreshFacilities();
-    }, FACILITIES_REFRESH_MS);
-
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-      controller?.abort();
-    };
-  }, []);
-
-  useEffect(() => {
+    // `mapEpoch` is the retry trigger: bumping it re-runs this effect (the
+    // cleanup below has already torn the previous map down).
+    void mapEpoch;
     if (!mapNode.current || map.current) return;
 
     try {
@@ -681,6 +622,9 @@ export function MapClient({
         });
         markerEventsBound = true;
         window.clearTimeout(readyTimeout);
+        // A slow load may already have tripped the watchdog; loading is not a
+        // one-way door — clear the fallback the moment the map is actually up.
+        setMapUnavailable(null);
         setMapReady(true);
       })();
     };
@@ -703,7 +647,7 @@ export function MapClient({
       map.current?.remove();
       map.current = null;
     };
-  }, []);
+  }, [mapEpoch]);
 
   useEffect(() => {
     const source = map.current?.getSource(FACILITY_SOURCE_ID) as GeoJSONSource | undefined;
@@ -988,15 +932,21 @@ export function MapClient({
                       </span>
                     </>
                   ) : (
-                    <div className="no-data-state no-data-map-state">
-                      <strong>No data</strong>
-                      <span>No wait posted</span>
-                    </div>
+                    <>
+                      <strong className="selected-status-word">No data</strong>
+                      <span className="selected-wait-status">call to check</span>
+                    </>
                   )
                 ) : (
                   <>
-                    <strong>Closed</strong>
-                    <span className="selected-wait-status">Facility is closed</span>
+                    <strong className="selected-status-word">Closed</strong>
+                    <span className="selected-wait-status">
+                      {selected.opensAt
+                        ? `opens ${selected.opensAt}`
+                        : selected.hours !== "Hours vary"
+                          ? selected.hours
+                          : "hours vary"}
+                    </span>
                   </>
                 )}
               </div>
@@ -1074,6 +1024,17 @@ export function MapClient({
             <div className="map-fallback" role="status">
               <strong>Map unavailable</strong>
               <span>{mapUnavailable}</span>
+              <button
+                type="button"
+                className="map-fallback-retry"
+                onClick={() => {
+                  setMapUnavailable(null);
+                  setMapReady(false);
+                  setMapEpoch((epoch) => epoch + 1);
+                }}
+              >
+                Retry loading the map
+              </button>
             </div>
           )}
         </div>

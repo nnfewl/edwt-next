@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AutoRefresh } from "../auto-refresh";
 import { HeroMapBackdrop } from "../hero-map-backdrop";
+import { SiteFooter } from "../site-footer";
 import { getAnalytics } from "./analytics-data";
 import { PressureHero } from "./charts/PressureHero";
 import { StatStrip } from "./charts/StatStrip";
@@ -31,7 +32,10 @@ export const metadata: Metadata = {
 // keeps serving the last good cached copy instead of baking an error page.
 // maxDuration must cover a cold query batch or background regeneration fails
 // silently and the page goes stale-forever (observed in prod at 25h stale).
-export const revalidate = 60;
+// Hourly: the charts are 30-day aggregates, and each regeneration costs seconds
+// of server CPU (query batch + 13-chart render). At 60 s this was the largest
+// share of the Vercel Hobby Active CPU quota that paused the account 2026-11-08.
+export const revalidate = 3600;
 export const maxDuration = 60;
 
 const localFormatter = new Intl.DateTimeFormat("en-CA", {
@@ -71,7 +75,9 @@ export default async function AnalyticsPage() {
 
   return (
     <div className="analytics-root">
-      <AutoRefresh intervalMs={300_000} />
+      {/* eslint-disable-next-line react-hooks/purity -- deliberate: stamp the
+          server render time so the client can detect a stale prerender. */}
+      <AutoRefresh intervalMs={900_000} generatedAtMs={Date.now()} staleAfterMs={2 * 3_600_000} />
       <main className="analytics-page">
         {/* Kept header: map-background hero (unchanged from the original page). */}
         <section className="analytics-hero">
@@ -185,6 +191,8 @@ export default async function AnalyticsPage() {
             <b>About this data.</b> Wait times are the figures each facility posts publicly, collected every minute from the official edwaittimes.ca feed. &ldquo;Typical&rdquo; ranges are per-facility medians for the same hour and day-of-week over the past 28 days. Posted waits are estimates made by the facilities themselves — sicker patients are always seen first. Facilities that don&apos;t publish wait times are excluded from regional numbers, not counted as zero.
           </p>
         </div>
+
+        <SiteFooter />
       </main>
     </div>
   );
